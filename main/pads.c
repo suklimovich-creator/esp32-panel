@@ -126,6 +126,7 @@ struct pad {
     // суточный прогноз (с 0.13): ряды по дням из поля daily
     char *ser_dstart, *ser_dtmax, *ser_dtmin, *ser_dcode, *ser_dprecip;
     int n_days, d_year, d_mon, d_mday, d_wd;
+    bool daily_mode;                 // period 3d/7d — недельный, иначе почасовой
     float s_dtmax[W_DAYS], s_dtmin[W_DAYS], s_dprecip[W_DAYS];
     int s_dcode[W_DAYS];
     // today: дела и события из ленты /api/screen/<имя>/today/<n> (с 0.11)
@@ -2322,6 +2323,8 @@ pad_t *weather_parse(const cJSON *tile, const char *title)
     p->ser_dtmin = js(d, "tmin");
     p->ser_dcode = js(d, "code");
     p->ser_dprecip = js(d, "precip");
+    const char *per = jsv(tile, "period");
+    p->daily_mode = per && (!strcmp(per, "3d") || !strcmp(per, "7d"));
     p->d_wd = -1;
     return p;
 }
@@ -3040,7 +3043,7 @@ static void tile_weather(const pad_t *p, int x, int y, int w, int h, bool full)
                      y + PS(full ? 100 : low ? 62 : 70), 0,
                      w - PS(full ? 86 : 24), p->w_desc);
     bool graph;
-    if (p->n_days >= 2)
+    if (p->n_days >= 2 && p->daily_mode)
         graph = forecast_daily(p, x + PS(1), x + w - PS(2),
                                y + PS(full ? 132 : low ? 88 : 96), y + h - PS(28),
                                tile_font(false, full ? 15 : 12),

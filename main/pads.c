@@ -42,6 +42,7 @@
 #define MAX_SENSORS 8
 #define MAX_RESETS 4
 #define W_SERIES 24
+#define W_DAYS 7
 #define TOD_TASKS 16
 #define TOD_EVENTS 10
 #define ECHO_IGNORE_MS 3000     // после команды не дёргать пульт эхом: приводы отвечают не сразу
@@ -122,6 +123,11 @@ struct pad {
     int n_t, n_code, n_prob, n_cloud;
     float s_t[W_SERIES], s_prob[W_SERIES], s_cloud[W_SERIES];
     int s_code[W_SERIES];
+    // суточный прогноз (с 0.13): ряды по дням из поля daily
+    char *ser_dstart, *ser_dtmax, *ser_dtmin, *ser_dcode, *ser_dprecip;
+    int n_days, d_year, d_mon, d_mday, d_wd;
+    float s_dtmax[W_DAYS], s_dtmin[W_DAYS], s_dprecip[W_DAYS];
+    int s_dcode[W_DAYS];
     // today: дела и события из ленты /api/screen/<имя>/today/<n> (с 0.11)
     char *data_path;
     bool has_feed;
@@ -383,6 +389,29 @@ static int parse_csv_f(const char *s, float *out, int max)
         s = *end == ',' ? end + 1 : end;
     }
     return n;
+}
+
+// День недели по дате (алгоритм Сакамото), 0=пн..6=вс.
+static int dow(int y, int m, int d)
+{
+    static const int t[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
+    if (m < 3) y -= 1;
+    int w = (y + y / 4 - y / 100 + y / 400 + t[m - 1] + d) % 7;
+    return w == 0 ? 6 : w - 1;
+}
+
+// Сдвиг даты на delta дней с учётом границ месяца.
+static void add_days(int *y, int *m, int *d, int delta)
+{
+    static const int dm[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    int dd = *d + delta, mm = *m, yy = *y;
+    int dim = (mm == 2 && (yy % 4 == 0 && (yy % 100 != 0 || yy % 400 == 0))) ? 29 : dm[mm - 1];
+    while (dd > dim) {
+        dd -= dim;
+        if (++mm > 12) { mm = 1; yy++; }
+        dim = (mm == 2 && (yy % 4 == 0 && (yy % 100 != 0 || yy % 400 == 0))) ? 29 : dm[mm - 1];
+    }
+    *y = yy; *m = mm; *d = dd;
 }
 
 static float snap(const pad_t *p, float v)
@@ -1663,8 +1692,6 @@ static bool forecast_graph(const pad_t *p, float X0, float X1, float Y0, float Y
         snprintf(b, sizeof(b), "%.*f", sc.digits, grid_lo + step * i);
         if (compact) {
             float left = X0 + 5 * scale, tw = text_w(font, b);
-            d_rect(left - scale, base - ascent, tw + 2 * scale,
-                   font->line_height, 2 * scale, K_BG, 210);
             d_text(font, K_DIM, LV_OPA_COVER, left, base, 0, b);
             if (!i) bottom_right = left + tw;
         } else {
@@ -1683,12 +1710,59 @@ static bool forecast_graph(const pad_t *p, float X0, float X1, float Y0, float Y
         float left = clampf(xx - tw / 2, X0, X1 - tw);
         if (left < last_right + 5 * scale) continue;
         float base = compact ? Y1 - 3 * scale : Y1 + 15 * scale;
-        if (compact) d_rect(left - scale, base - ascent, tw + 2 * scale,
-                            font->line_height, 2 * scale, K_BG, 210);
         d_text(font, K_DIM, LV_OPA_COVER, left, base, 0, b);
         last_right = left + tw;
         if (!compact && i < p->n_code)
             wmo_weather_icon(p->s_code[i], xx, Y0 - 17 * scale, 9 * scale, K_DIM);
+    }
+    return true;
+}
+
+// Суточный прогноз (с 0.13): столбики максимум/минимум по дням.
+static bool forecast_daily(const pad_t *p, float X0, float X1, float Y0, float Y1,
+                           const lv_font_t *font, const lv_font_t *bfont, float scale,
+                           float icon_r)
+{
+    int n = p->n_days;
+    if (n < 2 || X1 - X0 < 40 * scale || Y1 - Y0 < 80 * scale) return false;
+    float lo = 1e9f, hi = -1e9f;
+    for (int i = 0; i < n; i++) {
+        if (isfinite(p->s_dtmin[i])) lo = fminf(lo, p->s_dtmin[i]);
+        if (isfinite(p->s_dtmax[i])) hi = fmaxf(hi, p->s_dtmax[i]);
+    }
+    if (!(hi > lo)) return false;
+    float GH = Y1 - Y0, step = (X1 - X0) / n;
+    float bar_w = fminf(step * 0.5f, 22 * scale);
+    float ytop = Y0 + 0.38f * GH, ybot = Y0 + 0.74f * GH, span = hi - lo;
+    static const char *WD[] = {"пн", "вт", "ср", "чт", "пт", "сб", "вс"};
+    char b[32];
+    // Тонкие разделители между днями.
+    for (int i = 1; i < n; i++) {
+        float bx = X0 + step * i;
+        d_line(bx, Y0 + 0.10f * GH, bx, Y0 + 0.90f * GH, 1.5f, K_DIM, 80);
+    }
+    for (int i = 0; i < n; i++) {
+        float cx = X0 + step * (i + 0.5f);
+        if (p->d_wd >= 0) {
+            int yy = p->d_year, mm = p->d_mon, dd = p->d_mday;
+            add_days(&yy, &mm, &dd, i);
+            snprintf(b, sizeof(b), "%s %d", WD[(p->d_wd + i) % 7], dd);
+            d_text(font, K_DIM, LV_OPA_COVER, cx, Y0 + 0.03f * GH, 1, b);
+        }
+        wmo_weather_icon(i < n ? p->s_dcode[i] : -1, cx, Y0 + 0.13f * GH, icon_r, K_DIM);
+        if (!isfinite(p->s_dtmax[i]) || !isfinite(p->s_dtmin[i])) continue;
+        float ymax = ytop + (hi - p->s_dtmax[i]) / span * (ybot - ytop);
+        float ymin = ytop + (hi - p->s_dtmin[i]) / span * (ybot - ytop);
+        d_rect(cx - bar_w / 2, ymax, bar_w, ymin - ymax, bar_w / 2, 0x3B8FD4, 220);
+        snprintf(b, sizeof(b), "%.0f°", p->s_dtmax[i]);
+        d_text(bfont, K_INK, LV_OPA_COVER, cx, ymax - 5 * scale, 1, b);
+        snprintf(b, sizeof(b), "%.0f°", p->s_dtmin[i]);
+        d_text(font, K_DIM, LV_OPA_COVER, cx, ymin + font->line_height + 3 * scale, 1, b);
+        // Осадки - отдельной строкой снизу (как в wb-svg-panel).
+        if (isfinite(p->s_dprecip[i]) && p->s_dprecip[i] > 0) {
+            snprintf(b, sizeof(b), "%.1f", p->s_dprecip[i]);
+            d_text(font, K_DIM, LV_OPA_COVER, cx, Y0 + 0.90f * GH, 1, b);
+        }
     }
     return true;
 }
@@ -2242,6 +2316,13 @@ pad_t *weather_parse(const cJSON *tile, const char *title)
     p->ser_cloud = js(s, "cloud");
     p->ser_start = js(s, "start");
     p->start_hour = -1;
+    const cJSON *d = cJSON_GetObjectItem(tile, "daily");
+    p->ser_dstart = js(d, "start");
+    p->ser_dtmax = js(d, "tmax");
+    p->ser_dtmin = js(d, "tmin");
+    p->ser_dcode = js(d, "code");
+    p->ser_dprecip = js(d, "precip");
+    p->d_wd = -1;
     return p;
 }
 
@@ -2328,7 +2409,8 @@ void pad_topics(const pad_t *p, void (*cb)(const char *topic, void *ctx), void *
     if (p->kind == PAD_WEATHER) {
         const char *list[] = {p->current, p->desc_t, p->hum_t, p->press_t, p->wind_t,
                               p->tmin_t, p->tmax_t, p->ser_temp, p->ser_code, p->ser_prob,
-                              p->ser_cloud, p->ser_start};
+                              p->ser_cloud, p->ser_start, p->ser_dstart, p->ser_dtmax,
+                              p->ser_dtmin, p->ser_dcode, p->ser_dprecip};
         for (size_t i = 0; i < sizeof(list) / sizeof(list[0]); i++)
             if (list[i]) cb(list[i], ctx);
         return;
@@ -2953,13 +3035,21 @@ static void tile_weather(const pad_t *p, int x, int y, int w, int h, bool full)
     int tpx = 0;
     const lv_font_t *tf = fit_font(true, full ? 56 : 44, d.temp, w - PS(70), &tpx);
     if (!full && d.icon) d_icon(d.icon, x + PS(30), y + PS(30), PS(30), PL(2), K_INK, LV_OPA_COVER);
-    d_text(tf, K_INK, LV_OPA_COVER, x + w - PS(12), y + PS(full ? 50 : 38), 2, d.temp);
+    d_text(tf, K_INK, LV_OPA_COVER, x + w - PS(12), y + PS(full ? 62 : 46), 2, d.temp);
     d_text_ellipsize(tile_font(false, full ? 17 : 15), K_DIM, x + PS(full ? 74 : 12),
-                     y + PS(full ? 88 : low ? 52 : 60), 0,
+                     y + PS(full ? 100 : low ? 62 : 70), 0,
                      w - PS(full ? 86 : 24), p->w_desc);
-    bool graph = forecast_graph(p, x + PS(1), x + w - PS(2),
-                                y + PS(full ? 108 : low ? 64 : 72), y + h - PS(28),
-                                tile_font(false, full ? 15 : 10), s_tile_scale, true);
+    bool graph;
+    if (p->n_days >= 2)
+        graph = forecast_daily(p, x + PS(1), x + w - PS(2),
+                               y + PS(full ? 132 : low ? 88 : 96), y + h - PS(28),
+                               tile_font(false, full ? 15 : 12),
+                               tile_font(true, full ? 21 : 17), s_tile_scale,
+                               (full ? 13.0f : 9.0f) * s_tile_scale);
+    else
+        graph = forecast_graph(p, x + PS(1), x + w - PS(2),
+                               y + PS(full ? 132 : low ? 88 : 96), y + h - PS(28),
+                               tile_font(false, full ? 21 : 12), s_tile_scale, true);
     if (!graph)
         d_text_ellipsize(full ? tile_font(false, 17) : P_F12, K_DIM,
                          x + w / 2, y + h / 2 + PS(22), 1,
@@ -3303,6 +3393,39 @@ bool pad_on_value(pad_t *p, const char *topic, const char *value)
             // "2026-08-20T03:00" - час первой точки рядов
             const char *t = strchr(value, 'T');
             p->start_hour = t ? atoi(t + 1) : -1;
+            hit = true;
+        }
+        if (p->ser_dtmax && !strcmp(topic, p->ser_dtmax)) {
+            p->n_days = parse_csv_f(value, p->s_dtmax, W_DAYS);
+            hit = true;
+        }
+        if (p->ser_dtmin && !strcmp(topic, p->ser_dtmin)) {
+            int m = parse_csv_f(value, p->s_dtmin, W_DAYS);
+            if (m < p->n_days || !p->n_days) p->n_days = m;
+            hit = true;
+        }
+        if (p->ser_dcode && !strcmp(topic, p->ser_dcode)) {
+            float tmp[W_DAYS];
+            int m = parse_csv_f(value, tmp, W_DAYS);
+            if (m < p->n_days || !p->n_days) p->n_days = m;
+            for (int i = 0; i < m; i++)
+                p->s_dcode[i] = isnan(tmp[i]) ? -1 : (int)lroundf(tmp[i]);
+            hit = true;
+        }
+        if (p->ser_dprecip && !strcmp(topic, p->ser_dprecip)) {
+            int m = parse_csv_f(value, p->s_dprecip, W_DAYS);
+            if (m < p->n_days || !p->n_days) p->n_days = m;
+            hit = true;
+        }
+        if (p->ser_dstart && !strcmp(topic, p->ser_dstart)) {
+            int y = 0, mo = 0, dd = 0;
+            if (sscanf(value, "%d-%d-%d", &y, &mo, &dd) == 3 && mo >= 1 && mo <= 12 &&
+                dd >= 1 && dd <= 31) {
+                p->d_year = y; p->d_mon = mo; p->d_mday = dd;
+                p->d_wd = dow(y, mo, dd);
+            } else {
+                p->d_wd = -1;
+            }
             hit = true;
         }
     }

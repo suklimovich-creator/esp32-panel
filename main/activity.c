@@ -639,6 +639,8 @@ static void build_row(int k)
     add_btn(acts, "Закрыть", 'd', k, 0, true);
 }
 
+static void add_cb(lv_event_t *e);
+
 static void rebuild(void)
 {
     if (!s_list || !s_v) return;
@@ -658,12 +660,18 @@ static void rebuild(void)
         lv_obj_t *l = th_label(s_list, f18, TH_TEXT_DIM, "Нет активностей");
         lv_obj_set_width(l, LV_PCT(100));
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_set_style_pad_top(l, 150, 0);
+        lv_obj_set_style_pad_top(l, 14, 0);
     }
     for (int k = 0; k < s_v->n; k++) build_row(k);
-    // Место под плавающую кнопку «+ Таймер», чтобы она не закрывала кнопки строк.
-    lv_obj_t *pad = plain(s_list);
-    lv_obj_set_size(pad, 10, 56);
+    // Кнопка — последний виджет страницы, участвует в её прокрутке.
+    lv_obj_t *add = lv_button_create(s_list);
+    lv_obj_set_user_data(add, (void *)(intptr_t)-1);
+    lv_obj_set_size(add, 156, 50);
+    lv_obj_set_style_radius(add, 25, 0);
+    lv_obj_set_style_bg_color(add, lv_color_hex(0x1E9E8E), 0);
+    lv_obj_t *al = ui_label(add, f22, 0xFFFFFF, "+ Таймер");
+    lv_obj_center(al);
+    lv_obj_add_event_cb(add, add_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_update_layout(s_list);
     lv_obj_scroll_to_y(s_list, scroll, LV_ANIM_OFF);
 }
@@ -975,14 +983,6 @@ void activity_build(lv_obj_t *scr, lv_obj_t *tabbar, lv_obj_t *content)
     lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(s_list, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(s_list, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_t *add = lv_button_create(s_page);
-    lv_obj_set_size(add, 156, 50);
-    lv_obj_align(add, LV_ALIGN_BOTTOM_RIGHT, -14, -12);
-    lv_obj_set_style_radius(add, 25, 0);
-    lv_obj_set_style_bg_color(add, lv_color_hex(0x1E9E8E), 0);
-    lv_obj_t *al = ui_label(add, f22, 0xFFFFFF, "+ Таймер");
-    lv_obj_center(al);
-    lv_obj_add_event_cb(add, add_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_add_flag(s_page, LV_OBJ_FLAG_HIDDEN);
     rebuild();
 }

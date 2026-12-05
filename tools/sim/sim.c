@@ -272,6 +272,26 @@ int main(int argc, char **argv)
             activity_show(strcmp(id, "-") ? id : NULL);
         }
         if (getenv("SIM_ACTIVITY_SETUP")) activity_setup_open();
+        if (getenv("SIM_ACTIVITY_CHECK")) {
+            activity_show(NULL);
+            lv_obj_update_layout(s_list);
+            lv_obj_t *row = lv_obj_get_child(s_list, 0);
+            int h = lv_obj_get_height(row);
+            for (int tick = 0; tick < 120; tick++) activity_tick();
+            lv_obj_update_layout(s_list);
+            if (lv_obj_get_height(row) != h || h > 180) return 31;
+            lv_obj_t *add = lv_obj_get_child(s_list, -1);
+            if (lv_obj_get_parent(add) != s_list || item_of(add)) return 32;
+            for (int n = 0; n < s_npages; n++)
+                if (!lv_obj_has_flag(s_pages[n], LV_OBJ_FLAG_HIDDEN)) return 33;
+            show_page(0);
+            if (!lv_obj_has_flag(s_page, LV_OBJ_FLAG_HIDDEN) ||
+                lv_obj_has_flag(s_pages[0], LV_OBJ_FLAG_HIDDEN)) return 34;
+            activity_show(NULL);
+            if (lv_obj_has_flag(s_page, LV_OBJ_FLAG_HIDDEN)) return 35;
+            fprintf(stderr, "activity-check: OK (120 ticks, pages, add widget)\n");
+        }
+
         if (argc > 6 && argv[6][0] != '-' && charts_count()) chart_history_json(charts_at(0), readf(argv[6]));
         if (argc > 7 && atoi(argv[7]) && charts_count()) chart_open(charts_at(0));
         // [8] today.json - лента для первой плитки «Сегодня»

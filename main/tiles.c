@@ -1084,6 +1084,8 @@ void tiles_tabs_select(int idx)
 {
     for (int i = 0; i < s_npages; i++) {
         bool on = i == idx;
+        if (on) lv_obj_remove_flag(s_pages[i], LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(s_pages[i], LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_style_bg_opa(s_tabs[i], on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
         th_bind(lv_obj_get_child(s_tabs[i], 0), LV_STYLE_TEXT_COLOR, 0, on ? TH_TEXT : TH_TEXT_DIM);
     }

@@ -36,6 +36,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         s_connected = true;
         ESP_LOGI(TAG, "подключён к %s", g_cfg.mqtt);
         tiles_for_each_topic(subscribe_cb, NULL);
+        esp_mqtt_client_subscribe(s_client, ACTIVITY_REV_TOPIC, 0);
         ui_net_changed();
         break;
     case MQTT_EVENT_DISCONNECTED:
@@ -54,7 +55,8 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         topic[tl] = 0;
         memcpy(value, e->data, vl);
         value[vl] = 0;
-        tiles_on_value(topic, value);
+        if (!strcmp(topic, ACTIVITY_REV_TOPIC)) activity_on_rev(value);
+        else tiles_on_value(topic, value);
         break;
     }
     default:

@@ -2801,6 +2801,8 @@ static void clock_data(clock_data_t *d, const pad_t *p)
         if (tmv.tm_mon >= 0 && tmv.tm_mon < 12)
             snprintf(d->date, sizeof(d->date), "%s, %d %s", WD[wd], tmv.tm_mday, MO[tmv.tm_mon]);
     }
+    // Идущий таймер (с 0.13) занимает строку даты: «4:32 · Чай».
+    activity_timer(NULL, d->date, sizeof(d->date));
     if (p->has_wtemp) snprintf(d->temp, sizeof(d->temp), "%.1f°", p->w_temp);
     if (p->has_whum) snprintf(d->metrics[d->nmetrics++], 24, "%.0f %%", p->w_hum);
     if (p->has_wpress) snprintf(d->metrics[d->nmetrics++], 24, "%.0f мм", p->w_press);

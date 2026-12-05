@@ -47,5 +47,6 @@ void app_main(void)
     layout_sync_start();
     theme_sync_start();
     history_start();
+    activity_start();
     ota_start();
 }

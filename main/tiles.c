@@ -646,6 +646,10 @@ static void draw_pad_tile(const tile_t *t, int x, int y, int w, int h)
 {
     d_card(x, y, w, h, t->pad && pad_active(t->pad), false);
     if (t->pad) pad_tile(t->pad, x, y, w, h, C_BG, s_scale);
+    // Идущий таймер (с 0.13): убывающая кромка по краю часов.
+    float f;
+    if (t->type == T_CLOCK && activity_timer(&f, NULL, 0))
+        activity_rim(x, y, w, h, TS(18), 4, f, 0x38C6B4, TH(TEXT_DIM));
     if (t->pressed) d_rect(x, y, w, h, TS(14), TH(TILE_PRESSED), 18);
 }
 
@@ -683,7 +687,11 @@ void tiles_clock_tick(void)
     struct tm tmv;
     localtime_r(&now, &tmv);
     int mark = tmv.tm_year <= 120 ? -2 : tmv.tm_hour * 60 + tmv.tm_min;
-    if (mark == s_clock_min) return;
+    // Пока идёт таймер, остаток и кромка на часах меняются каждую секунду.
+    static bool s_timer_was;
+    bool timer = activity_timer(NULL, NULL, 0);
+    if (mark == s_clock_min && !timer && !s_timer_was) return;
+    s_timer_was = timer;
     s_clock_min = mark;
     for (int i = 0; i < s_count; i++)
         if (s_tiles[i].type == T_CLOCK) tile_redraw(&s_tiles[i]);
@@ -740,8 +748,10 @@ static void click(tile_t *t)
     case T_TV:
     case T_LEAK:
     case T_WEATHER:
-    case T_CLOCK:
         if (t->pad) pad_open(t->pad);
+        break;
+    case T_CLOCK:
+        activity_clock_tap();
         break;
     case T_TODAY:
         if (t->pad) {
@@ -831,7 +841,8 @@ static void tile_touch_cb(lv_event_t *e)
         break;
     case LV_EVENT_LONG_PRESSED:
         // Долгое нажатие на диммере/ленте с пультом - пульт света (с 0.11).
-        if (t->type == T_DIMMER && t->pad && !t->dragged) {
+        // На часах (с 0.13) - прогноз: короткое касание ставит таймер.
+        if ((t->type == T_DIMMER || t->type == T_CLOCK) && t->pad && !t->dragged) {
             t->dragged = true;   // отпускание не переключает
             pad_open(t->pad);
         }
@@ -1052,6 +1063,7 @@ static void parse_tile(tile_t *t, const cJSON *o)
 static void show_page(int idx)
 {
     if (idx < 0 || idx >= s_npages) return;
+    activity_hide();
     s_page_idx = idx;
     for (int i = 0; i < s_npages; i++) {
         bool on = i == idx;
@@ -1064,6 +1076,17 @@ static void show_page(int idx)
     // Скроллим уже после того, как чипы изменили доступную ширину вкладок.
     lv_obj_scroll_to_view(s_tabs[idx], LV_ANIM_ON);
     camera_page_visible(idx);
+}
+
+// Подсветка вкладок без смены страницы: -1 - ни одной (открыт список
+// активностей, у него своя вкладка).
+void tiles_tabs_select(int idx)
+{
+    for (int i = 0; i < s_npages; i++) {
+        bool on = i == idx;
+        lv_obj_set_style_bg_opa(s_tabs[i], on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+        th_bind(lv_obj_get_child(s_tabs[i], 0), LV_STYLE_TEXT_COLOR, 0, on ? TH_TEXT : TH_TEXT_DIM);
+    }
 }
 
 static tile_t *active_tile(void)
@@ -1166,6 +1189,15 @@ static void saver_exit(void)
     if (s_home) lv_screen_load(s_home);
     show_page(s_page_idx);          // восстановить вкладку и её камеры
     camera_main_visible(true);
+}
+
+// Тревога (с 0.13): уйти с заставки и закрыть пульты, разбудить подсветку.
+void tiles_wake(void)
+{
+    lv_display_trigger_activity(NULL);
+    saver_exit();
+    pad_close();
+    chart_close();
 }
 
 static void saver_touch_cb(lv_event_t *e)

@@ -101,6 +101,8 @@ void camera_main_visible(bool visible) { sim_camera_visible = visible; }
 void camera_reset(void) {}
 bool camera_full_active(void) { return false; }
 #include "../../main/tiles.c"
+#define ACTIVITY_SIM
+#include "../../main/activity.c"
 #undef time
 
 static uint32_t fb[480 * 480];
@@ -242,7 +244,13 @@ int main(int argc, char **argv)
         lv_obj_set_style_border_width(content, 0, 0);
         lv_obj_set_style_radius(content, 0, 0);
         lv_obj_set_style_pad_all(content, 0, 0);
+        activity_build(scr, tabbar, content);
+        lv_obj_t *bell = lv_obj_get_child(tabbar, -1);
         tiles_build(content, tabbar, readf(argv[2]));
+        if (bell) lv_obj_move_to_index(bell, 0);
+        // SIM_ACTIVITY=<json /api/activity>: список активностей (с 0.13);
+        // SIM_ACTIVITY_SHOW=<id> или «-» - открыть его вкладку, SIM_ACTIVITY_SETUP=1 - установку.
+        if (getenv("SIM_ACTIVITY")) activity_load_json(readf(getenv("SIM_ACTIVITY")));
         if (argc > 10 && !strncmp(argv[10], "status", 6)) {
             // В общем симуляторе служебной шапки нет; для проверки геометрии
             // чипов добавляем часы ровно с координатами ui.c.
@@ -259,6 +267,11 @@ int main(int argc, char **argv)
             if (eq) { *eq = 0; tiles_on_value(line, eq + 1); }
         }
         if (argc > 5) show_page(atoi(argv[5]));
+        if (getenv("SIM_ACTIVITY_SHOW")) {
+            const char *id = getenv("SIM_ACTIVITY_SHOW");
+            activity_show(strcmp(id, "-") ? id : NULL);
+        }
+        if (getenv("SIM_ACTIVITY_SETUP")) activity_setup_open();
         if (argc > 6 && argv[6][0] != '-' && charts_count()) chart_history_json(charts_at(0), readf(argv[6]));
         if (argc > 7 && atoi(argv[7]) && charts_count()) chart_open(charts_at(0));
         // [8] today.json - лента для первой плитки «Сегодня»

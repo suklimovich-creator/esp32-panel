@@ -96,3 +96,16 @@ void d_path(const char *d, float ox, float oy, float k, float w, uint32_t c, lv_
 void d_icon(const char *path, float x, float y, float size, float w, uint32_t c, lv_opa_t opa);
 const char *icon_path(const char *name);
 void pad_close(void);
+
+// Активности (activity.c, с 0.13): вкладка, список, строка, таймер.
+void activity_build(lv_obj_t *scr, lv_obj_t *tabbar, lv_obj_t *content);
+void activity_tick(void);
+void activity_show(const char *id);
+void activity_hide(void);
+void activity_setup_open(void);
+void activity_clock_tap(void);
+bool activity_load_json(const char *json);
+bool activity_timer(float *frac, char *text, size_t n);   // ближайший идущий таймер
+void activity_rim(int x, int y, int w, int h, int r, float sw, float f, uint32_t c, uint32_t track);
+void tiles_tabs_select(int idx);
+void tiles_wake(void);

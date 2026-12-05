@@ -137,7 +137,12 @@ static void build_main(void)
     layout_src_t src;
     char *json = layout_get(&src);
     layout_mark_shown(src);
+    // Вкладка активностей - до вкладок раскладки, чтобы стоять первой;
+    // её камеры - после tiles_build: тот начинает с camera_reset().
+    activity_build(scr_main, tabbar, content);
+    lv_obj_t *bell = lv_obj_get_child(tabbar, -1);
     tiles_build(content, tabbar, json);
+    if (bell) lv_obj_move_to_index(bell, 0);
     free(json);
 }
 
@@ -403,6 +408,7 @@ static void refresh(lv_timer_t *t)
         lv_label_set_text_fmt(lbl_clock, "%02d:%02d", tm.tm_hour, tm.tm_min);
     }
     tiles_clock_tick();
+    activity_tick();
 
     // Значок связи: красный - нет Wi-Fi, жёлтый - нет брокера, белый - всё в порядке.
     if (!ns.sta_connected) {

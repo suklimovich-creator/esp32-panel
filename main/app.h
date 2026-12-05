@@ -135,6 +135,12 @@ void tiles_on_value(const char *topic, const char *value);   // из задач�
 void tiles_history_updated(void);                              // новые точки графиков
 void tiles_clock_tick(void);                                 // перерисовать clock при смене минуты
 
+// ---------------------------------------------------------------- activity
+void activity_start(void);                  // задача чтения /api/activity (с 0.13)
+void activity_poke(void);                   // перечитать список
+void activity_on_rev(const char *value);    // retained ревизия из MQTT
+#define ACTIVITY_REV_TOPIC "wb-svg-panel/activity/rev"
+
 // ---------------------------------------------------------------- camera
 void camera_reset(void);                    // остановить задачи и освободить кадры до перестройки
 void camera_main_visible(bool visible);     // главный экран показан / скрыт

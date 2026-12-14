@@ -1,0 +1,20 @@
+esp32-panel
+Copyright 2026 Stanislav Klimovich
+
+Project created and maintained by Stanislav Klimovich.
+
+Original project:
+https://github.com/suklimovich-creator/esp32-panel
+
+Developed with the assistance of artificial intelligence.
+
+Third-party fonts:
+Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
+Inter is distributed under the SIL Open Font License, Version 1.1.
+See main/fonts/OFL-Inter.txt.
+
+Third-party software:
+LVGL - Copyright (c) 2021 LVGL Kft (MIT).
+ESP-IDF and esp_jpeg - Espressif Systems (Apache-2.0 for original code).
+TJpgDec - Copyright (C) 2021, ChaN, all right reserved.
+See THIRD_PARTY_NOTICES.md for applicable terms and component notices.
